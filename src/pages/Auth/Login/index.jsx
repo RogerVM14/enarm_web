@@ -77,6 +77,8 @@ const FormLogin = () => {
   const [linkGoogleEmail, setLinkGoogleEmail] = useState("");
   const [linkModalProviderName, setLinkModalProviderName] = useState("Google");
   const linkPendingFirebaseTokenRef = useRef(null);
+  const [noPasswordLink, setNoPasswordLink] = useState(null);
+  const [isLinkingNoPassword, setIsLinkingNoPassword] = useState(false);
 
   const completeSessionAfterAuth = (rest) => {
     if (!rest.has_payments && rest.user_role_id !== 4) {
@@ -100,7 +102,7 @@ const FormLogin = () => {
         sessionConflictSource === "apple") &&
       pendingSocialFirebaseTokenRef.current
     ) {
-      loginUser({
+      closeUserRemoteSession({
         firebase_token: pendingSocialFirebaseTokenRef.current,
         environment: "platform",
         ...(pendingSocialFirebaseEmailRef.current
@@ -109,7 +111,7 @@ const FormLogin = () => {
       })
         .then((res) => {
           const { status_Message, ...rest } = res.data;
-          if (status_Message === "valid user") {
+          if (status_Message === "session closed remotely") {
             completeSessionAfterAuth(rest);
           } else {
             showToast.error(
@@ -181,6 +183,94 @@ const FormLogin = () => {
     completeSessionAfterAuth(sessionRest);
   };
 
+  const PROVIDER_LABELS = {
+    "google.com": "Google",
+    "apple.com": "Apple",
+    "facebook.com": "Facebook",
+  };
+
+  const getLinkedMethodsLabel = (methods) => {
+    const labels = (Array.isArray(methods) ? methods : [])
+      .map((method) => PROVIDER_LABELS[String(method)])
+      .filter(Boolean);
+    return labels.length > 0
+      ? labels.join(" o ")
+      : "el método con el que te registraste";
+  };
+
+  const handleNeedToLink = (resData, idToken, providerName, emailHint, appleIdentityToken) => {
+    const email = resData.user_email || emailHint || "";
+
+    if (resData.firebase_sub_in_use) {
+      showToast.error(`Esta cuenta de ${providerName} ya está vinculada a otro usuario.`);
+      signOutFirebaseAuth().catch(() => { });
+      return;
+    }
+
+    if (resData.has_password === false) {
+      const linkedLabel = getLinkedMethodsLabel(resData.methods);
+
+      if (!resData.can_link) {
+        showToast.info(
+          `Ya existe una cuenta con ${email} creada con ${linkedLabel}. Inicia sesión con ${linkedLabel} para entrar a tu cuenta.`,
+        );
+        signOutFirebaseAuth().catch(() => { });
+        return;
+      }
+
+      setNoPasswordLink({ idToken, email, providerName, linkedLabel, appleIdentityToken });
+      return;
+    }
+
+    linkPendingFirebaseTokenRef.current = idToken;
+    setLinkGoogleEmail(email);
+    setLinkModalProviderName(providerName);
+    setLinkGoogleModalOpen(true);
+  };
+
+  const handleCancelNoPasswordLink = () => {
+    setNoPasswordLink(null);
+    signOutFirebaseAuth().catch(() => { });
+  };
+
+  const handleConfirmNoPasswordLink = () => {
+    if (!noPasswordLink || isLinkingNoPassword) return;
+    const { idToken, email, providerName, appleIdentityToken } = noPasswordLink;
+
+    setIsLinkingNoPassword(true);
+    loginUser({
+      firebase_token: idToken,
+      environment: "platform",
+      user_email: email,
+      link_account: true,
+      ...(appleIdentityToken ? { apple_identity_token: appleIdentityToken } : {}),
+    })
+      .then((res) => {
+        const { status_Message, ...rest } = res.data;
+        if (status_Message === "valid user") {
+          showToast.success(`Tu cuenta quedó vinculada con ${providerName}.`);
+          completeSessionAfterAuth(rest);
+          return;
+        }
+        if (status_Message === "user logged") {
+          showToast.success(`Tu cuenta quedó vinculada con ${providerName}.`);
+          pendingSocialFirebaseTokenRef.current = idToken;
+          pendingSocialFirebaseEmailRef.current = email || null;
+          setSessionConflictSource(providerName.toLowerCase());
+          setIsModalOpen(true);
+          return;
+        }
+        showToast.error("No se pudo vincular tu cuenta. Intenta de nuevo.");
+      })
+      .catch(() => {
+        showToast.error("No se pudo vincular tu cuenta. Intenta de nuevo.");
+      })
+      .finally(() => {
+        setIsLinkingNoPassword(false);
+        setNoPasswordLink(null);
+      });
+  };
+
   const toggleShowPassword = () => setShowPassword(!showPassword);
 
   const navigate = useNavigate();
@@ -246,8 +336,10 @@ const FormLogin = () => {
             );
             return;
           }
-          const error = data?.message || "Error desconocido";
-          showToast.error(ERROR_MESSAGES[error] || error);
+          const error = data?.message || data?.status_Message || "";
+          showToast.error(
+            ERROR_MESSAGES[error] || "Error al iniciar sesión. Intenta nuevamente.",
+          );
         })
         .finally(() => {
           setIsSubmitting(false);
@@ -294,11 +386,7 @@ const FormLogin = () => {
       }
 
       if (status_Message === "need to link") {
-        const email = res.data.user_email || "";
-        linkPendingFirebaseTokenRef.current = idToken;
-        setLinkGoogleEmail(email);
-        setLinkModalProviderName("Google");
-        setLinkGoogleModalOpen(true);
+        handleNeedToLink(res.data, idToken, "Google", resolvedEmail);
         return;
       }
       if (status_Message === "invalid user") {
@@ -336,7 +424,7 @@ const FormLogin = () => {
       } else {
         const msg = data?.message || data?.status_Message || err.message;
         showToast.error(
-          ERROR_MESSAGES[msg] || msg || "Error al iniciar sesión con Google",
+          ERROR_MESSAGES[msg] || "Error al iniciar sesión con Google. Intenta nuevamente.",
         );
       }
       await signOutFirebaseAuth();
@@ -367,11 +455,7 @@ const FormLogin = () => {
         return;
       }
       if (status_Message === "need to link") {
-        const email = res.data.user_email || "";
-        linkPendingFirebaseTokenRef.current = idToken;
-        setLinkGoogleEmail(email);
-        setLinkModalProviderName("Facebook");
-        setLinkGoogleModalOpen(true);
+        handleNeedToLink(res.data, idToken, "Facebook");
         return;
       }
       if (status_Message === "invalid user") {
@@ -409,7 +493,7 @@ const FormLogin = () => {
       } else {
         const msg = data?.message || data?.status_Message || err.message;
         showToast.error(
-          ERROR_MESSAGES[msg] || msg || "Error al iniciar sesión con Facebook",
+          ERROR_MESSAGES[msg] || "Error al iniciar sesión con Facebook. Intenta nuevamente.",
         );
       }
       await signOutFirebaseAuth();
@@ -421,11 +505,12 @@ const FormLogin = () => {
   const handleAppleLogin = async () => {
     setIsAppleSubmitting(true);
     try {
-      const { idToken, resolvedEmail } = await signInWithAppleAndGetIdToken();
+      const { idToken, resolvedEmail, appleIdentityToken } = await signInWithAppleAndGetIdToken();
       const res = await loginUser({
         firebase_token: idToken,
         environment: "platform",
         ...(resolvedEmail ? { user_email: resolvedEmail } : {}),
+        ...(appleIdentityToken ? { apple_identity_token: appleIdentityToken } : {}),
       });
       const { status_Message, ...rest } = res.data;
 
@@ -441,11 +526,7 @@ const FormLogin = () => {
         return;
       }
       if (status_Message === "need to link") {
-        const email = res.data.user_email || "";
-        linkPendingFirebaseTokenRef.current = idToken;
-        setLinkGoogleEmail(email);
-        setLinkModalProviderName("Apple");
-        setLinkGoogleModalOpen(true);
+        handleNeedToLink(res.data, idToken, "Apple", resolvedEmail, appleIdentityToken);
         return;
       }
       if (status_Message === "invalid user") {
@@ -483,7 +564,7 @@ const FormLogin = () => {
       } else {
         const msg = data?.message || data?.status_Message || err.message;
         showToast.error(
-          ERROR_MESSAGES[msg] || msg || "Error al iniciar sesión con Apple",
+          ERROR_MESSAGES[msg] || "Error al iniciar sesión con Apple. Intenta nuevamente.",
         );
       }
       await signOutFirebaseAuth();
@@ -667,6 +748,19 @@ const FormLogin = () => {
         onCancel={handleCancel}
         title="Cierre de sesión"
         description="Hemos detectado una sesión activa, al dar continuar, esta será cerrada automáticamente"
+      />
+      <ConfirmDialogModal
+        isOpen={!!noPasswordLink}
+        onAccept={handleConfirmNoPasswordLink}
+        onCancel={handleCancelNoPasswordLink}
+        title="Ya tienes una cuenta"
+        description={
+          noPasswordLink
+            ? `Existe una cuenta con ${noPasswordLink.email} creada con ${noPasswordLink.linkedLabel}. ¿Quieres vincular tu cuenta de ${noPasswordLink.providerName} para entrar también con ella?`
+            : ""
+        }
+        acceptText={isLinkingNoPassword ? "Vinculando…" : "Vincular cuenta"}
+        cancelText="Cancelar"
       />
       <LinkGoogleAccountModal
         isOpen={linkGoogleModalOpen}

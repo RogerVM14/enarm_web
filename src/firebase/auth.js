@@ -22,6 +22,20 @@ function emailFromProviderData(user, providerId = GOOGLE_PROVIDER_ID) {
   return e || null;
 }
 
+function emailFromJwt(token) {
+  try {
+    const segment = String(token || "").split(".")[1];
+    if (!segment) return null;
+    const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    const e = typeof payload?.email === "string" ? payload.email.trim() : "";
+    return e || null;
+  } catch {
+    return null;
+  }
+}
+
 function emailFromAdditionalProfile(userCredential) {
   try {
     const info = getAdditionalUserInfo(userCredential);
@@ -172,11 +186,18 @@ export async function signInWithAppleAndGetIdToken() {
   provider.addScope("email");
   provider.addScope("name");
   const userCredential = await signInWithPopup(auth, provider);
+  const appleCredential = OAuthProvider.credentialFromResult(userCredential);
   const user = userCredential.user;
   const idToken = await user.getIdToken(true);
-  const resolvedEmail = user?.email?.trim() || emailFromProviderData(user, APPLE_PROVIDER_ID) || null;
+  const appleIdentityToken = appleCredential?.idToken ?? null;
+  const resolvedEmail =
+    user?.email?.trim() ||
+    emailFromProviderData(user, APPLE_PROVIDER_ID) ||
+    emailFromAdditionalProfile(userCredential) ||
+    emailFromJwt(appleIdentityToken) ||
+    null;
 
-  return { idToken, user, resolvedEmail };
+  return { idToken, user, resolvedEmail, appleIdentityToken };
 }
 
 /**

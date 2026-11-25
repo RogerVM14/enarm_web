@@ -1,45 +1,74 @@
 import React, { useState, useEffect } from "react";
-import { linkGoogleToEnarmAccount, loginUser } from "../../../apis/auth/authApi";
+import {
+  closeUserRemoteSession,
+  linkGoogleToEnarmAccount,
+  loginUser,
+} from "../../../apis/auth/authApi";
 import { encryptPassword } from "../../../utils/auth";
 import showToast from "../../../utils/toasts/commonToasts";
 
-const linkErrorToast = (data, httpStatus, providerDisplayName = "Google") => {
-  const sm = data?.status_Message;
+const getLinkErrorMessage = (data, providerDisplayName = "Google") => {
+  const sm = String(data?.status_Message || "");
+  const description = String(data?.description || "");
+  const p = providerDisplayName;
+
+  if (sm === "auth token not found" || sm === "Invalid token" || sm === "Token expired") {
+    return `Tu sesión ya no es válida. Inicia sesión de nuevo para vincular ${p}.`;
+  }
+  if (sm === "re-login is required") {
+    return `Necesitas volver a iniciar sesión para poder vincular ${p}.`;
+  }
+  if (sm === "Firebase token expired") {
+    return `Tu sesión de ${p} expiró. Intenta iniciar con ${p} nuevamente.`;
+  }
+  if (sm === "incorrect role for firebase link") {
+    return `Tu tipo de cuenta no puede vincular ${p}.`;
+  }
+  if (sm === "email mismatch") {
+    return `El correo de ${p} no coincide con el de tu cuenta.`;
+  }
+  if (sm === "firebase sub in use") {
+    return `Esta cuenta de ${p} ya está vinculada a otro usuario.`;
+  }
+  if (sm === "account already linked") {
+    return `Tu cuenta ya estaba vinculada con ${p}.`;
+  }
+  if (sm === "user not found") {
+    return "No encontramos tu usuario para completar la vinculación.";
+  }
+  if (sm === "firebase_token is required") {
+    return `Falta el token de ${p}. Cierra e intenta vincular de nuevo.`;
+  }
+  if (sm === "Unsupported Firebase sign-in provider") {
+    return `Este inicio de sesión con ${p} no es compatible para vincular.`;
+  }
+  if (sm === "provider not found") {
+    return "No se pudo identificar el proveedor de inicio de sesión.";
+  }
+  if (sm === "Invalid Firebase token") {
+    return `No se pudo validar tu token de ${p}. Intenta nuevamente.`;
+  }
+  if (sm === "Firebase email not verified") {
+    return `Tu correo de ${p} no está verificado.`;
+  }
+  if (sm === "Firebase token without sub/uid") {
+    return `Tu cuenta de ${p} no devolvió un identificador válido.`;
+  }
   if (sm === "firebase link failed") {
-    const d = data?.description || "";
-    const byDesc = {
-      email_mismatch: `El correo de ${providerDisplayName} no coincide con tu cuenta ENARM.`,
-      firebase_sub_in_use: `Esta cuenta de ${providerDisplayName} ya está vinculada a otro usuario.`,
-      account_already_linked: `Tu cuenta ENARM ya tiene ${providerDisplayName} vinculado.`,
-      user_not_found: "No encontramos tu usuario. Inicia sesión de nuevo.",
-      invalid_user_id: "No pudimos vincular. Intenta de nuevo.",
-      invalid_firebase_sub: `Token de ${providerDisplayName} inválido. Intenta de nuevo.`,
-    };
-    showToast.error(
-      byDesc[d] || data?.error_code || `No se pudo vincular ${providerDisplayName}.`,
-    );
-    return;
+    if (description === "email_mismatch") return `El correo de ${p} no coincide con el de tu cuenta.`;
+    if (description === "firebase_sub_in_use") return `Esta cuenta de ${p} ya está vinculada a otro usuario.`;
+    if (description === "account_already_linked") return `Tu cuenta ya estaba vinculada con ${p}.`;
+    if (description === "user_not_found") return "No encontramos tu usuario para completar la vinculación.";
+    return `No se pudo vincular tu cuenta con ${p}. Intenta nuevamente.`;
   }
-  const messages = {
-    "auth token not found": "Sesión no válida. Inicia sesión de nuevo.",
-    "Token expired": "Tu sesión expiró. Inicia sesión de nuevo.",
-    "Invalid token": "Sesión inválida. Inicia sesión de nuevo.",
-    "re-login is required": "Debes iniciar sesión de nuevo para continuar.",
-    "Firebase token expired": `La sesión de ${providerDisplayName} expiró. Cierra este mensaje e intenta con ${providerDisplayName} otra vez.`,
-    "incorrect role for firebase link": `Tu tipo de cuenta no permite vincular ${providerDisplayName}.`,
-    "Invalid Firebase token": `No pudimos validar ${providerDisplayName}. Intenta de nuevo.`,
-    "Firebase email not verified": `Verifica tu correo en ${providerDisplayName} antes de continuar.`,
-    "Firebase token without sub/uid": `No pudimos validar tu cuenta de ${providerDisplayName}.`,
-  };
-  if (sm && messages[sm]) {
-    showToast.error(messages[sm]);
-    return;
+  if (sm.startsWith("MySQL")) {
+    return `Ocurrió un error interno al vincular ${p}. Intenta más tarde.`;
   }
-  if (typeof sm === "string" && sm.startsWith("MySQL")) {
-    showToast.error("Error del servidor. Intenta más tarde.");
-    return;
-  }
-  showToast.error(sm || `Error al vincular (${httpStatus || "?"})`);
+  return `No se pudo vincular tu cuenta con ${p}.`;
+};
+
+const linkErrorToast = (data, httpStatus, providerDisplayName = "Google") => {
+  showToast.error(getLinkErrorMessage(data, providerDisplayName));
 };
 
 const LinkGoogleAccountModal = ({
@@ -69,6 +98,55 @@ const LinkGoogleAccountModal = ({
     onClose();
   };
 
+  const linkWithSession = (idToken, passwordSession) =>
+    linkGoogleToEnarmAccount(idToken, passwordSession.auth_token)
+      .then((linkRes) => {
+        if (linkRes.data?.status_Message !== "firebase linked") {
+          linkErrorToast(linkRes.data, linkRes.status, providerDisplayName);
+          return;
+        }
+        signOutFirebaseAuth().catch(() => {});
+        showToast.success(`Tu cuenta quedó vinculada con ${providerDisplayName}.`);
+        onLinkedSuccess(passwordSession);
+      })
+      .catch((err) => {
+        const st = err.response?.status;
+        const data = err.response?.data;
+        if (data) linkErrorToast(data, st, providerDisplayName);
+        else
+          showToast.error(`No se pudo vincular ${providerDisplayName}. Intenta de nuevo.`);
+      });
+
+  const handleCloseRemoteSessionAndLink = () => {
+    const idToken = firebaseIdTokenRef?.current;
+    if (!idToken) {
+      showToast.error(
+        `La sesión de ${providerDisplayName} expiró. Intenta de nuevo con el botón de ${providerDisplayName}.`,
+      );
+      onClose();
+      return;
+    }
+
+    setBusy(true);
+    closeUserRemoteSession({
+      user_email: enarmEmail,
+      user_password: encryptPassword(linkPassword),
+      environment: "platform",
+    })
+      .then((res) => {
+        const { status_Message, ...passwordSession } = res.data;
+        if (status_Message !== "session closed remotely" || !passwordSession.auth_token) {
+          showToast.error("No se pudo cerrar la otra sesión. Intenta de nuevo.");
+          return;
+        }
+        return linkWithSession(idToken, passwordSession);
+      })
+      .catch(() => {
+        showToast.error("Hubo un error al cerrar la otra sesión, intenta nuevamente.");
+      })
+      .finally(() => setBusy(false));
+  };
+
   const handleVincular = () => {
     if (!linkPassword.trim()) {
       showToast.error("Ingresa tu contraseña de ENARM.");
@@ -96,9 +174,7 @@ const LinkGoogleAccountModal = ({
           return;
         }
         if (status_Message === "user logged") {
-          showToast.warning(
-            "Tienes una sesión activa en otro lugar. Cierra sesión allí o inicia sesión con correo y elige cerrar la sesión remota."
-          );
+          setStep(3);
           return;
         }
         if (status_Message === "problems with last session" || status_Message === "problems with last jwt") {
@@ -110,23 +186,7 @@ const LinkGoogleAccountModal = ({
           return;
         }
 
-        return linkGoogleToEnarmAccount(idToken, passwordSession.auth_token)
-          .then((linkRes) => {
-            if (linkRes.data?.status_Message !== "firebase linked") {
-              showToast.error(linkRes.data?.status_Message || "No se pudo completar el vínculo.");
-              return;
-            }
-            signOutFirebaseAuth().catch(() => {});
-            showToast.success(`Tu cuenta quedó vinculada con ${providerDisplayName}.`);
-            onLinkedSuccess(passwordSession);
-          })
-          .catch((err) => {
-            const st = err.response?.status;
-            const data = err.response?.data;
-            if (data) linkErrorToast(data, st, providerDisplayName);
-            else
-              showToast.error(`No se pudo vincular ${providerDisplayName}. Intenta de nuevo.`);
-          });
+        return linkWithSession(idToken, passwordSession);
       })
       .catch((err) => {
         const data = err.response?.data;
@@ -189,6 +249,38 @@ const LinkGoogleAccountModal = ({
                 disabled={busy}
               >
                 Continuar
+              </button>
+            </div>
+          </>
+        ) : step === 3 ? (
+          <>
+            <p className="text-sm text-gray-600 mb-4 leading-relaxed">
+              Tu cuenta tiene una sesión activa en otro dispositivo. ¿Deseas cerrarla y vincular tu cuenta
+              con {providerDisplayName} aquí?
+            </p>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                className="rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-800 hover:bg-gray-50"
+                onClick={handleCancel}
+                disabled={busy}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="rounded-lg bg-[#05B2FA] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0397d6] disabled:opacity-60 flex items-center justify-center gap-2"
+                onClick={handleCloseRemoteSessionAndLink}
+                disabled={busy}
+              >
+                {busy ? (
+                  <>
+                    <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    Vinculando…
+                  </>
+                ) : (
+                  "Cerrar sesión remota y vincular"
+                )}
               </button>
             </div>
           </>
