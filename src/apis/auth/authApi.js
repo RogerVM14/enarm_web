@@ -48,6 +48,10 @@ export const loginUser = (payload) => {
         environment,
         firebase_token: payload.firebase_token,
         ...(payload.user_email ? { user_email: payload.user_email } : {}),
+        ...(payload.apple_identity_token
+          ? { apple_identity_token: payload.apple_identity_token }
+          : {}),
+        ...(payload.link_account === true ? { link_account: true } : {}),
       }
     : {
         ...payload,
