@@ -1,7 +1,5 @@
 import DashboardBlueIcon from "../../../Layouts/Assets/Icons/DashboardBlue.svg";
 import DashboardBlackIcon from "../../../Layouts/Assets/Icons/DashboardBlack.svg";
-import DocumentsBlackIcon from "../../../Layouts/Assets/Icons/DocumentsBlack.png";
-import DocumentsBlueIcon from "../../../Layouts/Assets/Icons/DocumentsBlue.png";
 import ResourcesBlackIcon from "../../../Layouts/Assets/Icons/ResourcesBlack.png";
 import ResourcesBlueIcon from "../../../Layouts/Assets/Icons/ResourcesBlue.png";
 import SimulatorBlackIcon from "../../../Layouts/Assets/Icons/SimulatorBlack.png";
@@ -146,16 +144,6 @@ const DashboardAsideTemplate = ({
         label: "Clases en línea",
         activeIcon: VideoBlueIcon,
         inactiveIcon: VideoBlackIcon,
-      },
-      {
-        route: "/cursoENARM/documentos/guia",
-        label: "Documentos ENARM",
-        activeIcon: DocumentsBlueIcon,
-        inactiveIcon: DocumentsBlackIcon,
-        submenu: [
-          { route: "/cursoENARM/documentos/guia", label: "Guía de Estudio" },
-          { route: ROUTES.PLATAFORMA_AVISOS_ENARM, label: "Avisos" },
-        ],
       },
     ];
   }, [isGuestUser, menuPlans]);
