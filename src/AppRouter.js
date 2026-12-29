@@ -19,6 +19,7 @@ import VerifyEmailCodePage from "./pages/VerifyEmailCodePage";
 import DashboardPage from "./pages/Platform/Dashboard";
 import ResourcesPage from "./pages/Platform/Resources";
 import SimulatorsPage from "./pages/Platform/Simulators";
+import ClasesEnLineaPage from "./pages/Platform/ClasesEnLinea";
 import AdvicePage from "./pages/Platform/Advice";
 import PlanMonthPage from "./pages/Platform/PlanMonth";
 import StudyGuidePage from "./pages/Platform/StudyGuide";
@@ -316,6 +317,14 @@ const AppRouter = () => {
                 element={
                   <PlatformPrivateRoute>
                     <SimulatorsPage />
+                  </PlatformPrivateRoute>
+                }
+              />
+              <Route
+                path={ROUTES.PLATAFORMA_CLASES_EN_LINEA}
+                element={
+                  <PlatformPrivateRoute>
+                    <ClasesEnLineaPage />
                   </PlatformPrivateRoute>
                 }
               />

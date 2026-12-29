@@ -6,6 +6,8 @@ import ResourcesBlackIcon from "../../../Layouts/Assets/Icons/ResourcesBlack.png
 import ResourcesBlueIcon from "../../../Layouts/Assets/Icons/ResourcesBlue.png";
 import SimulatorBlackIcon from "../../../Layouts/Assets/Icons/SimulatorBlack.png";
 import SimulatorBlueIcon from "../../../Layouts/Assets/Icons/SimulatorBlue.png";
+import VideoBlackIcon from "../../../Layouts/Assets/Icons/VideoBlack.svg";
+import VideoBlueIcon from "../../../Layouts/Assets/Icons/VideoBlue.svg";
 import React, { useContext, useMemo, useCallback, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import EnarmLogo from "../../Assets/Images/EnarmLogo.jpg";
@@ -138,6 +140,12 @@ const DashboardAsideTemplate = ({
         label: "Simuladores",
         activeIcon: SimulatorBlueIcon,
         inactiveIcon: SimulatorBlackIcon,
+      },
+      {
+        route: ROUTES.PLATAFORMA_CLASES_EN_LINEA,
+        label: "Clases en línea",
+        activeIcon: VideoBlueIcon,
+        inactiveIcon: VideoBlackIcon,
       },
       {
         route: "/cursoENARM/documentos/guia",

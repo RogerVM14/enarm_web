@@ -30,6 +30,7 @@ export const ROUTES = {
   PLATAFORMA_RECURSOS: "/cursoENARM/recursos",
   PLATAFORMA_RECURSOS_ID: "/cursoENARM/recursos/:id",
   PLATAFORMA_SIMULADOR: "/cursoENARM/simuladores",
+  PLATAFORMA_CLASES_EN_LINEA: "/cursoENARM/clases-en-linea",
   PLATAFORMA_DOCUMENTOS: "/cursoENARM/documentos",
   PLATAFORMA_CUENTA: "/cursoENARM/MiCuenta",
   PLATAFORMA_DOCUMENTOS_GUIA: "/cursoENARM/documentos/guia",
